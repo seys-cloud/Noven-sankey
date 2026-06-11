@@ -1,0 +1,119 @@
+{
+  "project": "plein-publiek",
+  "naam": "Plein Publiek",
+  "versie": "2026-06-06",
+  "layout": {
+    "scale": "auto",
+    "gap": 42,
+    "viewbox": "fit"
+  },
+
+  "meters": {
+    "E.ASHP":      { "naam": "Elektriciteit ASHP",        "kW": "DM.<param>", "kWh": "DM.<param>" },
+    "E.GSHP1":     { "naam": "Elektriciteit GSHP 1",      "kW": "DM.<param>", "kWh": "DM.<param>" },
+    "E.GSHP2":     { "naam": "Elektriciteit GSHP 2",      "kW": "DM.<param>", "kWh": "DM.<param>" },
+    "E.RHT":       { "naam": "Elektriciteit weerstand HT","kW": "DM.<param>", "kWh": "DM.<param>" },
+    "E.RLT":       { "naam": "Elektriciteit weerstand LT","kW": "DM.<param>", "kWh": "DM.<param>" },
+    "C.H.01":      { "naam": "Caloriemeter ASHP -> buffer","kW": "DM.<param>", "kWh": "DM.<param>" },
+    "C.14.01-2":   { "naam": "Caloriemeter GSHP 1",       "kW": "DM.<param>", "kWh": "DM.<param>" },
+    "C.14.01-3":   { "naam": "Caloriemeter GSHP 2",       "kW": "DM.<param>", "kWh": "DM.<param>" },
+    "C.S.01":      { "naam": "Caloriemeter SWW",          "kW": "DM.<param>", "kWh": "DM.<param>" },
+    "C.H.02":      { "naam": "Caloriemeter CV-afgifte",   "kW": "DM.<param>", "kWh": "DM.<param>" },
+    "C.HTR.01":    { "naam": "Caloriemeter HTR ASHP->HT", "kW": "DM.<param>", "kWh": "DM.<param>" },
+    "C.PRE.01":    { "naam": "Caloriemeter SWW-preheat",  "kW": "DM.<param>", "kWh": "DM.<param>" },
+    "C.C.02":      { "naam": "Caloriemeter passieve koeling","kW": "DM.<param>", "kWh": "DM.<param>" },
+    "C.C.03":      { "naam": "Caloriemeter actieve koeling", "kW": "DM.<param>", "kWh": "DM.<param>" },
+    "DC.C.01":     { "naam": "Caloriemeter drycooler-afvoer","kW": "DM.<param>", "kWh": "DM.<param>" },
+    "C.APP.SOM":   { "naam": "Som kWh-meters appartementen","kW": "DM.<param>", "kWh": "DM.<param>" }
+  },
+
+  "valves": {
+    "MV.HTLT.GSHP1": { "naam": "Changeover GSHP 1 (HT/LT)", "state": "DM.<param>", "values": ["HT", "LT"] }
+  },
+
+  "diagrams": {
+    "hvac": {
+      "label": "HVAC",
+      "nodes": [
+        { "id": "BEO",   "naam": "BEO-veld",   "type": "bron", "x": 70,   "y": 320 },
+        { "id": "LUCHT", "naam": "Lucht/DC",   "type": "bron", "x": 70,   "y": 150 },
+        { "id": "NET",   "naam": "Elek",       "type": "net",  "x": 70,   "y": 560 },
+
+        { "id": "ASHP",  "naam": "ASHP",   "type": "wp", "x": 360, "y": 150, "group": "ASHP" },
+        { "id": "GSHP1", "naam": "GSHP 1", "type": "wp", "x": 360, "y": 300, "group": "GSHP" },
+        { "id": "GSHP2", "naam": "GSHP 2", "type": "wp", "x": 360, "y": 430, "group": "GSHP" },
+        { "id": "RHT",   "naam": "R-HT",   "type": "wp", "x": 360, "y": 540, "group": "R" },
+        { "id": "RLT",   "naam": "R-LT",   "type": "wp", "x": 360, "y": 620, "group": "R" },
+
+        { "id": "HTB", "naam": "HT-buffer", "type": "buffer", "x": 720, "y": 230, "showLoss": true },
+        { "id": "LTB", "naam": "LT-buffer", "type": "buffer", "x": 720, "y": 470, "showLoss": true },
+
+        { "id": "SWW", "naam": "SWW",  "type": "afgifte", "x": 1060, "y": 150 },
+        { "id": "CV",  "naam": "CV",   "type": "afgifte", "x": 1060, "y": 320, "group": "CV", "showLoss": true },
+        { "id": "PC",  "naam": "PC",   "type": "afgifte", "x": 1060, "y": 470, "koel": true },
+        { "id": "AC",  "naam": "AC",   "type": "afgifte", "x": 1060, "y": 600, "koel": true },
+
+        { "id": "APP", "naam": "Appartementen", "type": "afnemer", "x": 1380, "y": 320 }
+      ],
+      "flows": [
+        { "id": "in_ashp_lucht", "from": "LUCHT", "to": "ASHP",  "type": "bron",
+          "src": { "formula": "meter('C.H.01') + meter('C.HTR.01') - meter('E.ASHP')" } },
+        { "id": "in_gshp1_beo",  "from": "BEO",   "to": "GSHP1", "type": "bron",
+          "src": { "formula": "meter('C.14.01-2') - meter('E.GSHP1')" } },
+        { "id": "in_gshp2_beo",  "from": "BEO",   "to": "GSHP2", "type": "bron",
+          "src": { "formula": "meter('C.14.01-3') - meter('E.GSHP2')" } },
+
+        { "id": "in_ashp_e",  "from": "NET", "to": "ASHP",  "type": "elek", "src": { "meter": "E.ASHP" } },
+        { "id": "in_gshp1_e", "from": "NET", "to": "GSHP1", "type": "elek", "src": { "meter": "E.GSHP1" } },
+        { "id": "in_gshp2_e", "from": "NET", "to": "GSHP2", "type": "elek", "src": { "meter": "E.GSHP2" } },
+        { "id": "in_rht_e",   "from": "NET", "to": "RHT",   "type": "elek", "src": { "meter": "E.RHT" } },
+        { "id": "in_rlt_e",   "from": "NET", "to": "RLT",   "type": "elek", "src": { "meter": "E.RLT" } },
+
+        { "id": "ashp_htb", "from": "ASHP", "to": "HTB", "type": "warm", "src": { "meter": "C.H.01" } },
+        { "id": "rht_htb",  "from": "RHT",  "to": "HTB", "type": "warm", "src": { "meter": "E.RHT" } },
+
+        { "id": "gshp1_htb", "from": "GSHP1", "to": "HTB", "type": "warm",
+          "src": { "formula": "state('MV.HTLT.GSHP1')=='HT' ? meter('C.14.01-2') : 0" } },
+        { "id": "gshp1_ltb", "from": "GSHP1", "to": "LTB", "type": "warm",
+          "src": { "formula": "state('MV.HTLT.GSHP1')=='LT' ? meter('C.14.01-2') : 0" } },
+
+        { "id": "gshp2_ltb", "from": "GSHP2", "to": "LTB", "type": "warm", "src": { "meter": "C.14.01-3" } },
+        { "id": "rlt_ltb",   "from": "RLT",   "to": "LTB", "type": "warm", "src": { "meter": "E.RLT" } },
+
+        { "id": "htr_ashp_htb", "from": "ASHP", "to": "HTB", "type": "warm", "src": { "meter": "C.HTR.01" } },
+
+        { "id": "htb_sww", "from": "HTB", "to": "SWW", "type": "warm", "src": { "meter": "C.S.01" } },
+        { "id": "ltb_pre", "from": "LTB", "to": "SWW", "type": "warm", "src": { "meter": "C.PRE.01" } },
+        { "id": "ltb_cv",  "from": "LTB", "to": "CV",  "type": "warm", "src": { "meter": "C.H.02" } },
+
+        { "id": "cv_app", "from": "CV", "to": "APP", "type": "afname", "src": { "meter": "C.APP.SOM" } },
+
+        { "id": "pc_beo",   "from": "PC", "to": "BEO",   "type": "koel", "src": { "meter": "C.C.02" } },
+        { "id": "ac_beo",   "from": "AC", "to": "BEO",   "type": "koel", "src": { "meter": "C.C.03" } },
+        { "id": "ac_lucht", "from": "AC", "to": "LUCHT", "type": "koel", "src": { "meter": "DC.C.01" } }
+      ]
+    },
+
+    "elek": {
+      "label": "ELEK",
+      "_opmerking": "Stub - in te vullen. PV is een bron-instroom; ALSB verdeelt naar verbruikers.",
+      "nodes": [
+        { "id": "NET",  "naam": "Net",          "type": "net",  "x": 70,   "y": 300 },
+        { "id": "PV",   "naam": "PV",           "type": "bron", "x": 70,   "y": 140 },
+        { "id": "ALSB", "naam": "ALSB",         "type": "buffer", "x": 420, "y": 300, "showLoss": true },
+        { "id": "EHVAC","naam": "HVAC",         "type": "afgifte", "x": 800, "y": 150 },
+        { "id": "EEV",  "naam": "EV",           "type": "afgifte", "x": 800, "y": 300 },
+        { "id": "EGD",  "naam": "Gemene delen", "type": "afgifte", "x": 800, "y": 430 },
+        { "id": "EAPP", "naam": "Appartementen","type": "afnemer",  "x": 800, "y": 560 }
+      ],
+      "flows": [
+        { "id": "net_alsb", "from": "NET",  "to": "ALSB",  "type": "elek", "src": { "meter": "E.NET" } },
+        { "id": "pv_alsb",  "from": "PV",   "to": "ALSB",  "type": "bron", "src": { "meter": "E.PV" } },
+        { "id": "alsb_hvac","from": "ALSB", "to": "EHVAC", "type": "elek", "src": { "meter": "E.HVAC" } },
+        { "id": "alsb_ev",  "from": "ALSB", "to": "EEV",   "type": "elek", "src": { "meter": "E.EV" } },
+        { "id": "alsb_gd",  "from": "ALSB", "to": "EGD",   "type": "elek", "src": { "meter": "E.GD" } },
+        { "id": "alsb_app", "from": "ALSB", "to": "EAPP",  "type": "afname","src": { "meter": "E.APP.SOM" } }
+      ]
+    }
+  }
+}

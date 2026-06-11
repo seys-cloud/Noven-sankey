@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noven · Energie-Sankey</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --groen:#58C0A3; --groen-d:#467C6E; --antraciet:#33373A; --wit:#FFFFFF;
+    --warm:#E8743B; --koel:#3B82C4; --elek:#E9B949; --bron:#7CA87C;
+    --afname:#8E7CC3; --verlies:#9AA0A6; --offline:#C4C8CC;
+    --rand:#E4E7E9; --paneel:#F6F8F8;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Montserrat',system-ui,sans-serif;color:var(--antraciet);background:#fff}
+  header{display:flex;align-items:center;justify-content:space-between;gap:14px;
+    padding:12px 20px;border-bottom:1px solid var(--rand);flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:17px}
+  .brand .dot{width:13px;height:13px;border-radius:50%;background:var(--groen)}
+  .left,.right{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
+  label.fld{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--groen-d);display:block;margin-bottom:3px}
+  select,input.per{font-family:inherit;font-size:14px;font-weight:500;padding:7px 10px;border:1px solid var(--rand);border-radius:9px;background:#fff;color:var(--antraciet)}
+  select{min-width:150px}
+  input.per{min-width:140px}
+  select:focus,input.per:focus{outline:2px solid var(--groen)}
+  .seg{display:inline-flex;border:1px solid var(--rand);border-radius:10px;overflow:hidden}
+  .seg button{font-family:inherit;font-weight:600;font-size:12.5px;letter-spacing:.3px;border:0;background:#fff;color:var(--groen-d);padding:8px 13px;cursor:pointer;transition:.15s}
+  .seg button+button{border-left:1px solid var(--rand)}
+  .seg button.active{background:var(--groen);color:#fff}
+  .seg button:hover:not(.active){background:var(--paneel)}
+  main{padding:4px 0 0}
+  .title{display:flex;align-items:baseline;gap:12px;padding:10px 22px 2px}
+  .title h1{margin:0;font-size:19px;font-weight:700}
+  .title .unit{font-size:12px;font-weight:600;color:var(--groen-d);background:var(--paneel);padding:3px 9px;border-radius:20px}
+  .title .tijd{font-size:12px;color:#7a8085;margin-left:auto}
+  #wrap{width:100%;height:calc(100vh - 190px);min-height:520px;overflow:hidden;background:#fff}
+  svg{display:block;width:100%;height:100%;cursor:default}
+  svg.panning{cursor:grabbing}
+  .node-box{fill:var(--antraciet);stroke:none}
+  .node-box.edit{stroke:var(--groen);stroke-width:2;stroke-dasharray:4 3;cursor:grab}
+  .lab-in{font-size:11px;font-weight:600;letter-spacing:.2px;fill:#fff;pointer-events:none}
+  .lab-out{font-size:11px;font-weight:600;letter-spacing:.2px;fill:var(--antraciet);pointer-events:none}
+  .node-val{font-size:10.5px;font-weight:600;fill:#5a6065;pointer-events:none}
+  .col-cap{font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;fill:var(--groen-d);text-anchor:middle}
+  .flow{fill-opacity:.82;transition:fill-opacity .15s}
+  .flow:hover{fill-opacity:1}
+  .pulse{fill:none;stroke:#fff;stroke-opacity:.55;stroke-linecap:round}
+  @keyframes flowdash{to{stroke-dashoffset:-32}}
+  @keyframes flowdashrev{to{stroke-dashoffset:32}}
+  .edit-hint{font-size:12px;font-weight:600;fill:var(--groen-d)}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;padding:6px 22px 14px;font-size:12px;color:#5a6065}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .legend i{width:15px;height:10px;border-radius:3px;display:inline-block}
+  .tip{position:fixed;pointer-events:none;background:var(--antraciet);color:#fff;font-size:12px;padding:7px 10px;border-radius:8px;opacity:0;transition:.1s;z-index:50;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+  .tabel-wrap{padding:0 22px 30px}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{padding:7px 11px;text-align:right;border-bottom:1px solid var(--rand)}
+  th:first-child,td:first-child{text-align:left}
+  th{font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--groen-d);background:var(--paneel)}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="left">
+    <div class="brand"><span class="dot"></span>NOVEN</div>
+    <div><label class="fld">Project</label><select id="proj"></select></div>
+    <div><label class="fld">Domein</label>
+      <div class="seg" id="domain">
+        <button data-d="hvac" class="active">HVAC</button>
+        <button data-d="elek">ELEK</button>
+      </div>
+    </div>
+  </div>
+  <div class="right">
+    <div><label class="fld">Weergave</label>
+      <div class="seg" id="seg">
+        <button data-tf="LIVE">LIVE</button><button data-tf="DAG">DAG</button>
+        <button data-tf="MAAND">MAAND</button><button data-tf="JAAR" class="active">JAAR</button>
+        <button data-tf="ALL">ALL</button>
+      </div>
+    </div>
+    <div id="perWrap"><label class="fld" id="perLab">Periode</label>
+      <input class="per" id="per" type="number" min="2024" max="2026" value="2026">
+    </div>
+    <div><label class="fld">&nbsp;</label>
+      <div class="seg">
+        <button id="simpBtn">SIMPLIFIED</button>
+        <button id="tabelBtn">TABEL</button>
+        <button id="editBtn" class="hidden">BEWERKEN</button>
+        <button id="exportBtn" class="hidden">EXPORTEER</button>
+        <button id="zoomReset">RESET ZOOM</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="title">
+    <h1 id="projTitel">—</h1>
+    <span class="unit" id="unit">kWh</span>
+    <span class="tijd" id="tijd"></span>
+  </div>
+  <div id="wrap"><svg id="svg" preserveAspectRatio="xMidYMid meet"></svg></div>
+  <div class="legend" id="legend"></div>
+  <div class="tabel-wrap hidden" id="tabelWrap">
+    <h2 style="font-size:15px">Opgeslagen dagstanden (eindstand middernacht)</h2>
+    <table id="tabel"><thead></thead><tbody></tbody></table>
+  </div>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+/* ===================================================================
+   1. CONFIG  (later: rij uit Supabase). Volgt config/plein-publiek.json
+   =================================================================== */
+const CONFIGS = {
+"plein-publiek": {
+  naam:"Plein Publiek",
+  layout:{gap:42},
+  valves:{ "MV.HTLT.GSHP1":{naam:"Changeover GSHP 1", values:["HT","LT"]} },
+  diagrams:{
+    hvac:{ label:"HVAC",
+      nodes:[
+        {id:"BEO",naam:"BEO",type:"bron",x:60,y:330},
+        {id:"LUCHT",naam:"Lucht/DC",type:"bron",x:60,y:150},
+        {id:"NET",naam:"Elek",type:"net",x:60,y:560},
+        {id:"ASHP",naam:"ASHP",type:"wp",x:340,y:150,group:"ASHP"},
+        {id:"GSHP1",naam:"GSHP 1",type:"wp",x:340,y:300,group:"GSHP"},
+        {id:"GSHP2",naam:"GSHP 2",type:"wp",x:340,y:430,group:"GSHP"},
+        {id:"RHT",naam:"R-HT",type:"wp",x:340,y:540,group:"R"},
+        {id:"RLT",naam:"R-LT",type:"wp",x:340,y:620,group:"R"},
+        {id:"HTB",naam:"HT-buffer",type:"buffer",x:700,y:230,showLoss:true},
+        {id:"LTB",naam:"LT-buffer",type:"buffer",x:700,y:470,showLoss:true},
+        {id:"SWW",naam:"SWW",type:"afgifte",x:1040,y:150},
+        {id:"CV",naam:"CV",type:"afgifte",x:1040,y:320,group:"CV",showLoss:true},
+        {id:"PC",naam:"PC",type:"afgifte",x:1040,y:470,koel:true},
+        {id:"AC",naam:"AC",type:"afgifte",x:1040,y:600,koel:true},
+        {id:"APP",naam:"Appart.",type:"afnemer",x:1360,y:320}
+      ],
+      flows:[
+        {id:"in_ashp_l",from:"LUCHT",to:"ASHP",type:"bron",src:{formula:"meter('C.H.01')+meter('C.HTR.01')-meter('E.ASHP')"}},
+        {id:"in_g1_beo",from:"BEO",to:"GSHP1",type:"bron",src:{formula:"meter('C.14.01-2')-meter('E.GSHP1')"}},
+        {id:"in_g2_beo",from:"BEO",to:"GSHP2",type:"bron",src:{formula:"meter('C.14.01-3')-meter('E.GSHP2')"}},
+        {id:"in_ashp_e",from:"NET",to:"ASHP",type:"elek",src:{meter:"E.ASHP"}},
+        {id:"in_g1_e",from:"NET",to:"GSHP1",type:"elek",src:{meter:"E.GSHP1"}},
+        {id:"in_g2_e",from:"NET",to:"GSHP2",type:"elek",src:{meter:"E.GSHP2"}},
+        {id:"in_rht_e",from:"NET",to:"RHT",type:"elek",src:{meter:"E.RHT"}},
+        {id:"in_rlt_e",from:"NET",to:"RLT",type:"elek",src:{meter:"E.RLT"}},
+        {id:"ashp_htb",from:"ASHP",to:"HTB",type:"warm",src:{meter:"C.H.01"}},
+        {id:"htr_htb",from:"ASHP",to:"HTB",type:"warm",src:{meter:"C.HTR.01"}},
+        {id:"rht_htb",from:"RHT",to:"HTB",type:"warm",src:{meter:"E.RHT"}},
+        {id:"g1_htb",from:"GSHP1",to:"HTB",type:"warm",src:{formula:"state('MV.HTLT.GSHP1')=='HT'?meter('C.14.01-2'):0"}},
+        {id:"g1_ltb",from:"GSHP1",to:"LTB",type:"warm",src:{formula:"state('MV.HTLT.GSHP1')=='LT'?meter('C.14.01-2'):0"}},
+        {id:"g2_ltb",from:"GSHP2",to:"LTB",type:"warm",src:{meter:"C.14.01-3"}},
+        {id:"rlt_ltb",from:"RLT",to:"LTB",type:"warm",src:{meter:"E.RLT"}},
+        {id:"htb_sww",from:"HTB",to:"SWW",type:"warm",src:{meter:"C.S.01"}},
+        {id:"ltb_pre",from:"LTB",to:"SWW",type:"warm",src:{meter:"C.PRE.01"}},
+        {id:"ltb_cv",from:"LTB",to:"CV",type:"warm",src:{meter:"C.H.02"}},
+        {id:"cv_app",from:"CV",to:"APP",type:"afname",src:{meter:"C.APP.SOM"}},
+        {id:"pc_beo",from:"PC",to:"BEO",type:"koel",src:{meter:"C.C.02"}},
+        {id:"ac_beo",from:"AC",to:"BEO",type:"koel",src:{meter:"C.C.03"}},
+        {id:"ac_l",from:"AC",to:"LUCHT",type:"koel",src:{meter:"DC.C.01"}}
+      ]
+    },
+    elek:{ label:"ELEK",
+      nodes:[
+        {id:"NET",naam:"Net",type:"net",x:60,y:300},
+        {id:"PV",naam:"PV",type:"bron",x:60,y:140},
+        {id:"ALSB",naam:"ALSB",type:"buffer",x:430,y:300,showLoss:true},
+        {id:"EHVAC",naam:"HVAC",type:"afgifte",x:820,y:150},
+        {id:"EEV",naam:"EV",type:"afgifte",x:820,y:300},
+        {id:"EGD",naam:"Gem. delen",type:"afgifte",x:820,y:430},
+        {id:"EAPP",naam:"Appart.",type:"afnemer",x:820,y:560}
+      ],
+      flows:[
+        {id:"net_alsb",from:"NET",to:"ALSB",type:"elek",src:{meter:"E.NET"}},
+        {id:"pv_alsb",from:"PV",to:"ALSB",type:"bron",src:{meter:"E.PV"}},
+        {id:"alsb_hvac",from:"ALSB",to:"EHVAC",type:"elek",src:{meter:"E.HVAC"}},
+        {id:"alsb_ev",from:"ALSB",to:"EEV",type:"elek",src:{meter:"E.EV"}},
+        {id:"alsb_gd",from:"ALSB",to:"EGD",type:"elek",src:{meter:"E.GD"}},
+        {id:"alsb_app",from:"ALSB",to:"EAPP",type:"afname",src:{meter:"E.APP.SOM"}}
+      ]
+    }
+  },
+  // tabel-demo
+  tabel:[
+    {datum:"2026-06-04",sww:236120,cv:392450,ashp:223180,gshp1:202040,gshp2:202010,koel:176090},
+    {datum:"2026-06-03",sww:235580,cv:391224,ashp:222460,gshp1:201415,gshp2:201385,koel:175725},
+    {datum:"2026-06-02",sww:235041,cv:389998,ashp:221741,gshp1:200790,gshp2:200761,koel:175360}
+  ]
+}
+};
+
+/* ===================================================================
+   2. DEMO-METERWAARDEN  (later: DataMiner-API).
+   base = jaar-kWh; LIVE = base*liveFac (kW), energie = base*tfFac (kWh).
+   =================================================================== */
+const DEMO_BASE = {
+  "E.ASHP":30000,"E.GSHP1":25000,"E.GSHP2":25000,"E.RHT":8000,"E.RLT":5000,
+  "C.H.01":90000,"C.HTR.01":12000,"C.14.01-2":80000,"C.14.01-3":80000,
+  "C.S.01":95000,"C.PRE.01":10000,"C.H.02":150000,"C.APP.SOM":142000,
+  "C.C.02":25000,"C.C.03":35000,"DC.C.01":11000,
+  "E.NET":280000,"E.PV":90000,"E.HVAC":120000,"E.EV":40000,"E.GD":30000,"E.APP.SOM":180000
+};
+const DEMO_STATE = { "MV.HTLT.GSHP1":"LT" };
+const TF_FAC = {LIVE:0.0008, DAG:1/365, MAAND:1/12, JAAR:1, ALL:2.5};
+
+/* ===================================================================
+   3. STATE + helpers
+   =================================================================== */
+const NS="http://www.w3.org/2000/svg", NODE_W=26;
+const COLOR={bron:"#7CA87C",elek:"#E9B949",warm:"#E8743B",koel:"#3B82C4",afname:"#8E7CC3",verlies:"#9AA0A6",offline:"#C4C8CC"};
+const HT_RED="#C2410C", LUCHT_GROEN="#467C6E", AC_BLAUW="#1E5C94";
+function flowColor(f){
+  if(f.type==="verlies") return COLOR.verlies;          // verlies blijft altijd grijs
+  if(state.domain==="elek") return COLOR.elek;          // ELEK: alles geel
+  if(f.type==="koel") return f.from==="AC" ? AC_BLAUW : COLOR.koel;   // actieve koeling donkerder blauw
+  if(f.from==="HTB" || f.to==="HTB") return HT_RED;     // van/naar HT donkerder rood
+  if(f.from==="LUCHT" || f.to==="LUCHT") return LUCHT_GROEN;          // lucht/drycooler donkerder groen
+  return COLOR[f.type];
+}
+const ME="jonas";
+let currentUser="jonas";                     // demo; later uit Supabase Auth
+let state={proj:"plein-publiek", domain:"hvac", tf:"JAAR", edit:false, simp:false};
+let view=null, userZoom=false;               // viewBox {x,y,w,h}
+const svg=document.getElementById("svg"), tip=document.getElementById("tip"), wrap=document.getElementById("wrap");
+
+function fmt(v,unit,koel){
+  const sign = (koel && unit==="kW" && v>0) ? "-" : "";
+  if(unit==="kW") return sign+Math.round(v).toLocaleString("nl-BE")+" kW";
+  if(v>=1000) return sign+(v/1000).toLocaleString("nl-BE",{maximumFractionDigits:1})+" MWh";
+  return sign+Math.round(v).toLocaleString("nl-BE")+" kWh";
+}
+function meterVal(id){ const b=DEMO_BASE[id]; return b===undefined?0:b*TF_FAC[state.tf]; }
+function stateVal(id){ return DEMO_STATE[id]||""; }
+function evalSrc(src){
+  try{
+    if(src.meter!==undefined) return meterVal(src.meter);
+    if(src.formula!==undefined) return Function("meter","state","return ("+src.formula+");")(meterVal,stateVal);
+  }catch(e){ console.warn("formule-fout",src,e); }
+  return 0;
+}
+
+/* ---- Simplified: nodes/flows samenvoegen per group-tag ---- */
+function buildModel(){
+  const dia=CONFIGS[state.proj].diagrams[state.domain];
+  let nodes=dia.nodes.map(n=>({...n}));
+  let flows=dia.flows.map(f=>({...f, v:evalSrc(f.src)}));
+  if(state.simp){
+    const map={}, gnodes={}, order=[];
+    nodes.forEach(n=>{
+      const g=n.group||n.id;
+      map[n.id]=g;
+      if(!gnodes[g]){ gnodes[g]={id:g,naam:n.group?n.group:n.naam,type:n.type,xs:[n.x],ys:[n.y],koel:n.koel,showLoss:n.showLoss}; order.push(g); }
+      else { gnodes[g].xs.push(n.x); gnodes[g].ys.push(n.y); gnodes[g].showLoss=gnodes[g].showLoss||n.showLoss; }
+    });
+    nodes=order.map(g=>{const o=gnodes[g];return {id:g,naam:o.naam,type:o.type,koel:o.koel,showLoss:o.showLoss,
+      x:Math.round(o.xs.reduce((a,b)=>a+b,0)/o.xs.length), y:Math.round(o.ys.reduce((a,b)=>a+b,0)/o.ys.length)};});
+    const agg={};
+    flows.forEach(f=>{const a=map[f.from],b=map[f.to];if(a===b)return;const key=a+">"+b+">"+f.type;
+      if(!agg[key])agg[key]={id:key,from:a,to:b,type:f.type,v:0,meter:"(groep)"};agg[key].v+=f.v;});
+    flows=Object.values(agg);
+  }
+  return {nodes,flows};
+}
+
+/* ===================================================================
+   4. RENDER
+   =================================================================== */
+function render(){
+  const cfg=CONFIGS[state.proj];
+  const unit = state.tf==="LIVE"?"kW":"kWh";
+  document.getElementById("projTitel").textContent=cfg.naam+" · "+CONFIGS[state.proj].diagrams[state.domain].label;
+  document.getElementById("unit").textContent=unit;
+  const {nodes,flows}=buildModel();
+  const N={}; nodes.forEach(n=>{n.inSum=0;n.outSum=0;N[n.id]=n;});
+
+  // richting + sommen
+  flows.forEach(f=>{ f.s=N[f.from]; f.t=N[f.to]; f.rtl=f.t.x<f.s.x; f.s.outSum+=f.v; f.t.inSum+=f.v; });
+
+  // auto-verliezen (per node met out>0 en in>out)
+  const lossFlows=[];
+  nodes.forEach(n=>{
+    if(n.showLoss && n.outSum>0){ const L=n.inSum-n.outSum;
+      if(L>0.5){ lossFlows.push({id:"loss_"+n.id,s:n,t:null,type:"verlies",v:L,rtl:false,loss:true}); n.outSum+=L; }
+    }
+  });
+  const allF=flows.concat(lossFlows);
+
+  const maxThru=Math.max(...nodes.map(n=>Math.max(n.inSum,n.outSum)),1);
+  const k=480/maxThru;
+  nodes.forEach(n=>{ n.h=Math.max(Math.max(n.inSum,n.outSum)*k,6); n.top=n.y-n.h/2; n.lo=0; n.ro=0; });
+
+  // collision per kolom (alleen weergave)
+  if(!state.edit){
+    const gap=cfg.layout.gap||40, cols={};
+    nodes.forEach(n=>{(cols[n.x]=cols[n.x]||[]).push(n);});
+    Object.values(cols).forEach(c=>{c.sort((a,b)=>a.top-b.top);
+      for(let i=1;i<c.length;i++){const mt=c[i-1].top+c[i-1].h+gap; if(c[i].top<mt)c[i].top=mt;}});
+  }
+
+  svg.innerHTML="";
+  function seg(node,side,v){const len=v*k;let y0;if(side==="R"){y0=node.top+node.ro;node.ro+=len;}else{y0=node.top+node.lo;node.lo+=len;}return{y0,y1:y0+len,yc:y0+len/2};}
+
+  // segmenten reserveren: eerst uitgaand (op target.y), dan inkomend (op source.y)
+  nodes.forEach(n=>{
+    allF.filter(f=>f.s.id===n.id).sort((a,b)=>(a.t?a.t.y:1e9)-(b.t?b.t.y:1e9)).forEach(f=>{
+      f.exit=f.rtl?"L":"R"; f.ss=seg(f.s,f.exit,f.v);
+    });
+  });
+  nodes.forEach(n=>{
+    allF.filter(f=>f.t&&f.t.id===n.id).sort((a,b)=>a.s.y-b.s.y).forEach(f=>{
+      f.entry=f.rtl?"R":"L"; f.ts=seg(f.t,f.entry,f.v);
+    });
+  });
+
+  // banen tekenen
+  allF.forEach(f=>{
+    const x1=f.exit==="R"?f.s.x+NODE_W:f.s.x;
+    let x2,ty;
+    if(f.loss){ x2=f.s.x+NODE_W+70; ty={y0:f.ss.y0,y1:f.ss.y1,yc:f.ss.yc}; }   // verlies: stub naar rechts
+    else { x2=f.entry==="R"?f.t.x+NODE_W:f.t.x; ty=f.ts; }
+    const cx=(x1+x2)/2;
+    const col=f.offline?COLOR.offline:flowColor(f);
+    const p=document.createElementNS(NS,"path");
+    p.setAttribute("d",`M ${x1} ${f.ss.y0} C ${cx} ${f.ss.y0}, ${cx} ${ty.y0}, ${x2} ${ty.y0} L ${x2} ${ty.y1} C ${cx} ${ty.y1}, ${cx} ${f.ss.y1}, ${x1} ${f.ss.y1} Z`);
+    p.setAttribute("fill",col); p.setAttribute("class","flow");
+    const koel=f.type==="koel";
+    p.addEventListener("mousemove",e=>{tip.style.opacity=1;tip.style.left=(e.clientX+14)+"px";tip.style.top=(e.clientY+14)+"px";
+      const naam=f.loss?(f.s.naam+" · verlies"):(f.s.naam+" → "+f.t.naam);
+      tip.innerHTML=`<b>${naam}</b><br>${fmt(f.v,unit,koel)}`+(f.meter&&!f.loss?`<br><span style="opacity:.7">meter: ${f.meter||f.src&&(f.src.meter||"formule")||""}</span>`:``);});
+    p.addEventListener("mouseleave",()=>tip.style.opacity=0);
+    svg.appendChild(p);
+    // pulserende richting in LIVE
+    if(state.tf==="LIVE"){
+      const cp=document.createElementNS(NS,"path");
+      cp.setAttribute("d",`M ${x1} ${f.ss.yc} C ${cx} ${f.ss.yc}, ${cx} ${ty.yc}, ${x2} ${ty.yc}`);
+      cp.setAttribute("class","pulse");
+      cp.setAttribute("stroke-width",Math.max(2,Math.min(7,f.v*k*0.35)));
+      cp.setAttribute("stroke-dasharray","2 14");
+      const rev=f.rtl;
+      cp.style.animation=`${rev?'flowdashrev':'flowdash'} 2.6s linear infinite`;
+      svg.appendChild(cp);
+    }
+  });
+
+  // nodes
+  nodes.forEach(n=>{
+    const h=Math.max(n.h,6), cx=n.x+NODE_W/2, cy=n.top+h/2;
+    const r=document.createElementNS(NS,"rect");
+    r.setAttribute("x",n.x);r.setAttribute("y",n.top);r.setAttribute("width",NODE_W);r.setAttribute("height",h);
+    r.setAttribute("rx",5);r.setAttribute("class","node-box"+(state.edit?" edit":""));r.dataset.id=n.id;
+    svg.appendChild(r);
+    // label: in de balk (wit) als het past, anders ernaast (zwart)
+    const approxTextLen=n.naam.length*6.6;
+    if(approxTextLen <= h-6){
+      const t=document.createElementNS(NS,"text");
+      t.setAttribute("x",cx);t.setAttribute("y",cy);t.setAttribute("text-anchor","middle");
+      t.setAttribute("dominant-baseline","central");t.setAttribute("transform",`rotate(-90 ${cx} ${cy})`);
+      t.setAttribute("class","lab-in");t.textContent=n.naam;svg.appendChild(t);
+    } else {
+      const right=n.x<650;
+      const t=document.createElementNS(NS,"text");
+      t.setAttribute("x",right?n.x+NODE_W+7:n.x-7);t.setAttribute("y",cy);
+      t.setAttribute("text-anchor",right?"start":"end");t.setAttribute("dominant-baseline","central");
+      t.setAttribute("class","lab-out");t.textContent=n.naam;svg.appendChild(t);
+    }
+    const v=document.createElementNS(NS,"text");
+    v.setAttribute("x",cx);v.setAttribute("y",n.top-7);v.setAttribute("text-anchor","middle");v.setAttribute("class","node-val");
+    v.textContent=fmt(Math.max(n.inSum,n.outSum),unit,n.koel);svg.appendChild(v);
+    if(state.edit) attachDrag(r,n);
+  });
+
+  // kolomtitels (BRON · PRODUCTIE · BUFFER · DISTRIBUTIE · CONSUMPTIE)
+  const TYPE_CAP={bron:"Bron",net:"Bron",wp:"Productie",buffer:"Buffer",afgifte:"Distributie",afnemer:"Consumptie"};
+  const allTop0=Math.min(...nodes.map(n=>n.top));
+  const capByX={};
+  nodes.forEach(n=>{ if(!(n.x in capByX)) capByX[n.x]=TYPE_CAP[n.type]||""; });
+  Object.keys(capByX).forEach(x=>{ if(!capByX[x])return;
+    const t=document.createElementNS(NS,"text");
+    t.setAttribute("x",(+x)+NODE_W/2);t.setAttribute("y",allTop0-30);t.setAttribute("class","col-cap");
+    t.textContent=capByX[x];svg.appendChild(t);
+  });
+
+  // dynamische inhoud-bbox → viewBox (tenzij gebruiker gezoomd heeft)
+  const tops=nodes.map(n=>n.top), bots=nodes.map(n=>n.top+Math.max(n.h,6)), xs=nodes.map(n=>n.x);
+  const minX=Math.min(...xs)-150, maxX=Math.max(...xs)+NODE_W+150;
+  const minY=Math.min(...tops)-55, maxY=Math.max(...bots)+30;
+  contentBox={x:minX,y:minY,w:maxX-minX,h:maxY-minY};
+  if(!userZoom){ view={...contentBox}; }
+  applyView();
+
+  if(state.edit){
+    const t=document.createElementNS(NS,"text");
+    t.setAttribute("x",view.x+12);t.setAttribute("y",view.y+22);t.setAttribute("class","edit-hint");
+    t.textContent="Bewerkersmodus — sleep de balkjes.";svg.appendChild(t);
+  }
+  document.getElementById("tijd").textContent = state.tf==="LIVE"
+    ? "live · ververst elke 10 s · "+new Date().toLocaleTimeString("nl-BE") : "momentopname";
+  renderLegend();
+}
+let contentBox=null;
+function applyView(){ svg.setAttribute("viewBox",`${view.x} ${view.y} ${view.w} ${view.h}`); }
+
+function renderLegend(){
+  const items=[["bron","Bron"],["elek","Elektriciteit"],["warm","Warmte →"],["koel","Koeling ←"],["afname","Afname"],["verlies","Verlies"]];
+  document.getElementById("legend").innerHTML=items.map(([t,l])=>`<span><i style="background:${COLOR[t]}"></i>${l}</span>`).join("");
+}
+
+/* ===================================================================
+   5. ZOOM / PAN  (voor iedereen)
+   =================================================================== */
+function svgPt(evt){const pt=svg.createSVGPoint();pt.x=evt.clientX;pt.y=evt.clientY;return pt.matrixTransform(svg.getScreenCTM().inverse());}
+svg.addEventListener("wheel",e=>{
+  e.preventDefault(); if(!view)return;
+  const p=svgPt(e), f=e.deltaY<0?0.88:1.14;
+  view={ x:p.x-(p.x-view.x)*f, y:p.y-(p.y-view.y)*f, w:view.w*f, h:view.h*f };
+  userZoom=true; applyView();
+},{passive:false});
+
+let pan=null;
+svg.addEventListener("mousedown",e=>{
+  if(drag) return;                      // node-drag heeft voorrang
+  pan={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y}; svg.classList.add("panning");
+});
+window.addEventListener("mousemove",e=>{
+  if(!pan)return;
+  const sc=view.w/svg.clientWidth;
+  view.x=pan.vx-(e.clientX-pan.x)*sc; view.y=pan.vy-(e.clientY-pan.y)*sc; userZoom=true; applyView();
+});
+window.addEventListener("mouseup",()=>{ if(pan){pan=null;svg.classList.remove("panning");} });
+document.getElementById("zoomReset").addEventListener("click",()=>{userZoom=false;view={...contentBox};applyView();});
+
+/* ===================================================================
+   6. BEWERKEN: balk slepen (enkel rol jonas)
+   =================================================================== */
+let drag=null;
+function attachDrag(rect,node){
+  rect.addEventListener("mousedown",e=>{
+    e.stopPropagation(); e.preventDefault();
+    const p=svgPt(e); drag={node,dx:p.x-node.x,dy:p.y-(node.top+Math.max(node.h,6)/2)};
+  });
+}
+window.addEventListener("mousemove",e=>{
+  if(!drag)return; const p=svgPt(e);
+  // schrijf terug naar de ECHTE config-node (niet de gekopieerde modelnode)
+  const real=CONFIGS[state.proj].diagrams[state.domain].nodes.find(n=>n.id===drag.node.id);
+  if(real){ real.x=Math.round(p.x-drag.dx); real.y=Math.round(p.y-(drag.dy)); }
+  render();
+});
+window.addEventListener("mouseup",()=>{ if(drag){savePos();drag=null;} });
+
+function posKey(){return "noven-sankey-"+state.proj+"-"+state.domain;}
+function savePos(){const o={};CONFIGS[state.proj].diagrams[state.domain].nodes.forEach(n=>o[n.id]={x:n.x,y:n.y});try{localStorage.setItem(posKey(),JSON.stringify(o));}catch(e){}}
+function loadPos(){try{const s=JSON.parse(localStorage.getItem(posKey())||"{}");CONFIGS[state.proj].diagrams[state.domain].nodes.forEach(n=>{if(s[n.id]){n.x=s[n.id].x;n.y=s[n.id].y;}});}catch(e){}}
+
+/* ===================================================================
+   7. UI-bindings
+   =================================================================== */
+const projSel=document.getElementById("proj");
+Object.keys(CONFIGS).forEach(k=>{const o=document.createElement("option");o.value=k;o.textContent=CONFIGS[k].naam;projSel.appendChild(o);});
+projSel.value=state.proj;
+projSel.addEventListener("change",()=>{state.proj=projSel.value;userZoom=false;loadPos();render();renderTabel();});
+
+document.getElementById("domain").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+  state.domain=b.dataset.d;[...e.currentTarget.children].forEach(x=>x.classList.toggle("active",x===b));
+  userZoom=false;loadPos();render();});
+document.getElementById("seg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+  state.tf=b.dataset.tf;[...e.currentTarget.children].forEach(x=>x.classList.toggle("active",x===b));updateExtra();render();});
+
+function updateExtra(){
+  const lab=document.getElementById("perLab"), wrap=document.getElementById("perWrap"), inp=document.getElementById("per");
+  if(state.tf==="DAG"){wrap.style.visibility="visible";lab.textContent="Dag";if(inp.type!=="date"){inp.type="date";inp.value="2026-06-04";}}
+  else if(state.tf==="MAAND"){wrap.style.visibility="visible";lab.textContent="Maand";if(inp.type!=="month"){inp.type="month";inp.value="2026-05";}}
+  else if(state.tf==="JAAR"){wrap.style.visibility="visible";lab.textContent="Jaar";if(inp.type!=="number"){inp.type="number";inp.min=2024;inp.max=2026;inp.value=2026;}}
+  else {wrap.style.visibility="hidden";}
+}
+document.getElementById("per").addEventListener("change",render);
+
+document.getElementById("simpBtn").addEventListener("click",e=>{state.simp=!state.simp;e.target.classList.toggle("active",state.simp);userZoom=false;render();});
+document.getElementById("tabelBtn").addEventListener("click",e=>{
+  const willShow=document.getElementById("tabelWrap").classList.contains("hidden");
+  document.getElementById("tabelWrap").classList.toggle("hidden",!willShow);   // tabel i.p.v. diagram
+  document.getElementById("wrap").classList.toggle("hidden",willShow);
+  document.getElementById("legend").classList.toggle("hidden",willShow);
+  e.target.classList.toggle("active",willShow);
+});
+document.getElementById("editBtn").addEventListener("click",e=>{state.edit=!state.edit;e.target.classList.toggle("active",state.edit);document.getElementById("exportBtn").classList.toggle("hidden",!state.edit);render();});
+document.getElementById("exportBtn").addEventListener("click",()=>{const o={};CONFIGS[state.proj].diagrams[state.domain].nodes.forEach(n=>o[n.id]={x:n.x,y:n.y});const t=JSON.stringify(o,null,2);navigator.clipboard?.writeText(t).then(()=>alert("Posities gekopieerd:\n\n"+t),()=>prompt("Kopieer:",t));});
+
+function applyRole(){ const can=currentUser===ME;
+  document.getElementById("editBtn").classList.toggle("hidden",!can);
+  if(!can){state.edit=false;document.getElementById("exportBtn").classList.add("hidden");}
+}
+
+function renderTabel(){
+  const P=CONFIGS[state.proj];
+  document.querySelector("#tabel thead").innerHTML="<tr><th>Datum</th><th>SWW</th><th>CV</th><th>ASHP</th><th>GSHP 1</th><th>GSHP 2</th><th>Koeling</th></tr>";
+  document.querySelector("#tabel tbody").innerHTML=(P.tabel||[]).map(r=>`<tr><td>${r.datum}</td><td>${r.sww.toLocaleString("nl-BE")}</td><td>${r.cv.toLocaleString("nl-BE")}</td><td>${r.ashp.toLocaleString("nl-BE")}</td><td>${r.gshp1.toLocaleString("nl-BE")}</td><td>${r.gshp2.toLocaleString("nl-BE")}</td><td>${r.koel.toLocaleString("nl-BE")}</td></tr>`).join("");
+}
+
+applyRole();
+loadPos();
+updateExtra();
+render();
+renderTabel();
+setInterval(()=>{ if(state.tf==="LIVE") render(); },10000);
+</script>
+</body>
+</html>
