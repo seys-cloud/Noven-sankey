@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Noven · Energie-Sankey</title>
+<link rel="icon" type="image/png" href="noven_logo_transparant.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -19,8 +20,8 @@
   body{margin:0;font-family:'Montserrat',system-ui,sans-serif;color:var(--antraciet);background:#fff}
   header{display:flex;align-items:center;justify-content:space-between;gap:14px;
     padding:12px 20px;border-bottom:1px solid var(--rand);flex-wrap:wrap}
-  .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:17px}
-  .brand .dot{width:13px;height:13px;border-radius:50%;background:var(--groen)}
+  .brand{display:flex;align-items:center;gap:9px}
+  .brand-logo{height:30px;width:auto;display:block}
   .left,.right{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
   label.fld{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--groen-d);display:block;margin-bottom:3px}
   select,input.per{font-family:inherit;font-size:14px;font-weight:500;padding:7px 10px;border:1px solid var(--rand);border-radius:9px;background:#fff;color:var(--antraciet)}
@@ -78,7 +79,7 @@
 <body>
 <header>
   <div class="left">
-    <div class="brand"><span class="dot"></span>NOVEN</div>
+    <div class="brand"><img class="brand-logo" src="noven_logo_transparant.png" alt="Noven"></div>
     <div><label class="fld">Project</label><select id="proj"></select></div>
     <div><label class="fld">Domein</label>
       <div class="seg" id="domain">
@@ -134,10 +135,10 @@
 <div id="overlay" class="overlay hidden">
   <div class="panel">
     <h3>Nieuw project uit Excel-invulblad</h3>
-    <label for="np_id">Project-id (kebab-case)</label>
-    <input type="text" id="np_id" placeholder="bv. quartier-x">
+    <label for="np_id">Project-id</label>
+    <input type="text" id="np_id" placeholder="bv. noven-x">
     <label for="np_naam">Naam</label>
-    <input type="text" id="np_naam" placeholder="bv. Quartier X">
+    <input type="text" id="np_naam" placeholder="bv. Noven X">
     <label for="np_file">Invulblad (.xlsx)</label>
     <input type="file" id="np_file" accept=".xlsx">
     <div class="msg" id="np_msg"></div>
