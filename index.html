@@ -6,6 +6,8 @@
 <title>Noven · Energie-Sankey</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <style>
   :root{
     --groen:#58C0A3; --groen-d:#467C6E; --antraciet:#33373A; --wit:#FFFFFF;
@@ -59,6 +61,17 @@
   th,td{padding:7px 11px;text-align:right;border-bottom:1px solid var(--rand)}
   th:first-child,td:first-child{text-align:left}
   th{font-size:10.5px;text-transform:uppercase;letter-spacing:.4px;color:var(--groen-d);background:var(--paneel)}
+  .overlay{position:fixed;inset:0;background:rgba(51,55,58,.45);display:flex;align-items:center;justify-content:center;z-index:60}
+  .panel{background:#fff;border-radius:14px;padding:22px 24px;width:min(440px,92vw);box-shadow:0 12px 40px rgba(0,0,0,.25)}
+  .panel h3{margin:0 0 14px;font-size:16px}
+  .panel label{display:block;font-size:12px;font-weight:600;color:var(--groen-d);margin:10px 0 4px}
+  .panel input[type=text],.panel input:not([type]){width:100%;font-family:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--rand);border-radius:8px}
+  .panel input[type=file]{width:100%;font-size:13px;margin-top:2px}
+  .panel .msg{font-size:12px;margin:12px 0;min-height:16px;line-height:1.4}
+  .panel-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:8px}
+  .panel-actions button{font-family:inherit;font-weight:600;font-size:13px;padding:8px 16px;border-radius:9px;border:1px solid var(--rand);background:#fff;color:var(--groen-d);cursor:pointer}
+  .panel-actions button#np_save{background:var(--groen);color:#fff;border-color:var(--groen)}
+  .panel-actions button:disabled{opacity:.45;cursor:not-allowed}
   .hidden{display:none}
 </style>
 </head>
@@ -94,6 +107,12 @@
         <button id="zoomReset">RESET ZOOM</button>
       </div>
     </div>
+    <div><label class="fld">Account</label>
+      <div class="seg">
+        <button id="newProjBtn" class="hidden">NIEUW PROJECT</button>
+        <button id="loginBtn">LOGIN</button>
+      </div>
+    </div>
   </div>
 </header>
 
@@ -111,6 +130,23 @@
   </div>
 </main>
 <div class="tip" id="tip"></div>
+
+<div id="overlay" class="overlay hidden">
+  <div class="panel">
+    <h3>Nieuw project uit Excel-invulblad</h3>
+    <label for="np_id">Project-id (kebab-case)</label>
+    <input type="text" id="np_id" placeholder="bv. quartier-x">
+    <label for="np_naam">Naam</label>
+    <input type="text" id="np_naam" placeholder="bv. Quartier X">
+    <label for="np_file">Invulblad (.xlsx)</label>
+    <input type="file" id="np_file" accept=".xlsx">
+    <div class="msg" id="np_msg"></div>
+    <div class="panel-actions">
+      <button id="np_cancel">Annuleren</button>
+      <button id="np_save" disabled>Opslaan in Supabase</button>
+    </div>
+  </div>
+</div>
 
 <script>
 /* ===================================================================
@@ -222,8 +258,8 @@ function flowColor(f){
   if(f.from==="LUCHT" || f.to==="LUCHT") return LUCHT_GROEN;          // lucht/drycooler donkerder groen
   return COLOR[f.type];
 }
-const ME="jonas";
-let currentUser="jonas";                     // demo; later uit Supabase Auth
+let currentUser=null;                        // e-mail ingelogde gebruiker (Supabase Auth)
+let isEditor=false;                          // gezet via rpc is_sankey_editor
 let state={proj:"plein-publiek", domain:"hvac", tf:"JAAR", edit:false, simp:false};
 let view=null, userZoom=false;               // viewBox {x,y,w,h}
 const svg=document.getElementById("svg"), tip=document.getElementById("tip"), wrap=document.getElementById("wrap");
@@ -454,7 +490,17 @@ window.addEventListener("mousemove",e=>{
 window.addEventListener("mouseup",()=>{ if(drag){savePos();drag=null;} });
 
 function posKey(){return "noven-sankey-"+state.proj+"-"+state.domain;}
-function savePos(){const o={};CONFIGS[state.proj].diagrams[state.domain].nodes.forEach(n=>o[n.id]={x:n.x,y:n.y});try{localStorage.setItem(posKey(),JSON.stringify(o));}catch(e){}}
+// posities zitten in de config-nodes; editors bewaren de volledige config in Supabase,
+// anders lokale fallback in localStorage.
+async function savePos(){
+  const cfg=CONFIGS[state.proj]; if(!cfg) return;
+  if(isEditor && window.sb){
+    try{ await sb.from("sankey_projects").upsert({id:state.proj,naam:cfg.naam||state.proj,config:cfg,updated_by:currentUser}); }
+    catch(e){ console.warn("positie opslaan mislukt:",e.message); }
+  } else {
+    try{const o={};cfg.diagrams[state.domain].nodes.forEach(n=>o[n.id]={x:n.x,y:n.y});localStorage.setItem(posKey(),JSON.stringify(o));}catch(e){}
+  }
+}
 function loadPos(){try{const s=JSON.parse(localStorage.getItem(posKey())||"{}");CONFIGS[state.proj].diagrams[state.domain].nodes.forEach(n=>{if(s[n.id]){n.x=s[n.id].x;n.y=s[n.id].y;}});}catch(e){}}
 
 /* ===================================================================
@@ -491,9 +537,14 @@ document.getElementById("tabelBtn").addEventListener("click",e=>{
 document.getElementById("editBtn").addEventListener("click",e=>{state.edit=!state.edit;e.target.classList.toggle("active",state.edit);document.getElementById("exportBtn").classList.toggle("hidden",!state.edit);render();});
 document.getElementById("exportBtn").addEventListener("click",()=>{const o={};CONFIGS[state.proj].diagrams[state.domain].nodes.forEach(n=>o[n.id]={x:n.x,y:n.y});const t=JSON.stringify(o,null,2);navigator.clipboard?.writeText(t).then(()=>alert("Posities gekopieerd:\n\n"+t),()=>prompt("Kopieer:",t));});
 
-function applyRole(){ const can=currentUser===ME;
-  document.getElementById("editBtn").classList.toggle("hidden",!can);
-  if(!can){state.edit=false;document.getElementById("exportBtn").classList.add("hidden");}
+function applyRole(){
+  document.getElementById("loginBtn").textContent = currentUser ? ("UITLOGGEN ("+currentUser.split("@")[0]+")") : "LOGIN";
+  document.getElementById("editBtn").classList.toggle("hidden",!isEditor);
+  document.getElementById("newProjBtn").classList.toggle("hidden",!isEditor);
+  if(!isEditor){ state.edit=false;
+    document.getElementById("editBtn").classList.remove("active");
+    document.getElementById("exportBtn").classList.add("hidden");
+  }
 }
 
 function renderTabel(){
@@ -502,11 +553,115 @@ function renderTabel(){
   document.querySelector("#tabel tbody").innerHTML=(P.tabel||[]).map(r=>`<tr><td>${r.datum}</td><td>${r.sww.toLocaleString("nl-BE")}</td><td>${r.cv.toLocaleString("nl-BE")}</td><td>${r.ashp.toLocaleString("nl-BE")}</td><td>${r.gshp1.toLocaleString("nl-BE")}</td><td>${r.gshp2.toLocaleString("nl-BE")}</td><td>${r.koel.toLocaleString("nl-BE")}</td></tr>`).join("");
 }
 
+/* ===================================================================
+   8. SUPABASE — config-opslag + auth + Excel-upload
+   =================================================================== */
+const SB_URL="https://bmxqmkbbzbdvvpnapfif.supabase.co";
+const SB_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJteHFta2JiemJkdnZwbmFwZmlmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODA2NzA4MDQsImV4cCI6MjA5NjI0NjgwNH0.F5T899SRvHA4mkIERp88-jk6sPftbVhCsg9Uk8_IRHw";
+window.sb = (window.supabase && SB_URL.startsWith("https://")) ? window.supabase.createClient(SB_URL,SB_KEY) : null;
+
+function fillProjects(){
+  projSel.innerHTML="";
+  Object.keys(CONFIGS).forEach(k=>{const o=document.createElement("option");o.value=k;o.textContent=CONFIGS[k].naam||k;projSel.appendChild(o);});
+  if(!CONFIGS[state.proj]) state.proj=Object.keys(CONFIGS)[0];
+  projSel.value=state.proj;
+}
+async function loadProjects(){
+  if(!sb) return;
+  try{
+    const {data,error}=await sb.from("sankey_projects").select("id,naam,config");
+    if(error) throw error;
+    if(data&&data.length){ data.forEach(r=>{const c=r.config||{};c.naam=r.naam;CONFIGS[r.id]=c;}); }
+  }catch(e){ console.warn("Supabase laden mislukt; ingebouwde config gebruikt:",e.message); }
+  fillProjects();
+}
+async function refreshAuth(){
+  if(!sb){ applyRole(); return; }
+  try{
+    const {data:{session}}=await sb.auth.getSession();
+    currentUser=session?.user?.email||null; isEditor=false;
+    if(currentUser){ const {data}=await sb.rpc("is_sankey_editor"); isEditor=!!data; }
+  }catch(e){ console.warn("auth-check:",e.message); }
+  applyRole();
+}
+if(sb) sb.auth.onAuthStateChange(()=>refreshAuth());
+
+document.getElementById("loginBtn").addEventListener("click",async()=>{
+  if(!sb){ alert("Supabase niet geladen."); return; }
+  if(currentUser){ await sb.auth.signOut(); currentUser=null; isEditor=false; applyRole(); return; }
+  const email=prompt("E-mailadres voor login (je krijgt een magic link):");
+  if(!email) return;
+  // expliciete terugkeer-URL = deze pagina, zodat we niet afhangen van de gedeelde Site URL
+  const redirectTo=window.location.origin+window.location.pathname;
+  const {error}=await sb.auth.signInWithOtp({email:email.trim(),options:{emailRedirectTo:redirectTo}});
+  alert(error ? ("Login mislukt: "+error.message) : "Check je mailbox voor de login-link.");
+});
+
+/* ---- Excel-invulblad → config (browser-versie van xlsx_to_config.py) ---- */
+function xlsxToConfig(wb,id,naam){
+  const sheet=n=>{const ws=wb.Sheets[n];return ws?XLSX.utils.sheet_to_json(ws,{defval:""}):[];};
+  const truthy=v=>["TRUE","1","X","JA","YES"].includes(String(v).trim().toUpperCase());
+  const num=v=>{const n=parseFloat(v);return isFinite(n)?n:0;};
+  const cfg={project:id,naam,layout:{gap:42},meters:{},valves:{},diagrams:{}};
+  sheet("Meters").forEach(m=>{if(!m.id)return;cfg.meters[String(m.id).trim()]={naam:m.naam||"",kW:m["kW_param (DataMiner)"]||"",kWh:m["kWh_param (DataMiner)"]||""};});
+  sheet("Valves").forEach(v=>{if(!v.id)return;cfg.valves[String(v.id).trim()]={naam:v.naam||"",state:v["state_param (DataMiner)"]||"",values:String(v.values||"").split(",").map(s=>s.trim()).filter(Boolean)};});
+  const dia=d=>cfg.diagrams[d]||(cfg.diagrams[d]={label:d.toUpperCase(),nodes:[],flows:[]});
+  sheet("Nodes").forEach(n=>{if(!n.id)return;const dom=String(n.diagram||"hvac").trim();
+    const node={id:String(n.id).trim(),naam:n.naam||"",type:n.type||"",x:num(n.x),y:num(n.y)};
+    if(n.group)node.group=String(n.group).trim(); if(truthy(n.showLoss))node.showLoss=true; if(truthy(n.koel))node.koel=true;
+    dia(dom).nodes.push(node);});
+  sheet("Flows").forEach(f=>{if(!f.id)return;const dom=String(f.diagram||"hvac").trim();
+    const src=f.formule?{formula:String(f.formule).trim()}:{meter:String(f.meter).trim()};
+    dia(dom).flows.push({id:String(f.id).trim(),from:String(f.from).trim(),to:String(f.to).trim(),type:f.type||"warm",src});});
+  const errs=[];
+  for(const d in cfg.diagrams){const ids=new Set(cfg.diagrams[d].nodes.map(n=>n.id));
+    cfg.diagrams[d].flows.forEach(fl=>["from","to"].forEach(s=>{if(!ids.has(fl[s]))errs.push("["+d+"] flow "+fl.id+": onbekende node '"+fl[s]+"'");}));}
+  return {cfg,errs};
+}
+
+/* ---- Nieuw project: upload → preview → opslaan ---- */
+let npConfig=null, prevProj=null;
+const ov=document.getElementById("overlay");
+document.getElementById("newProjBtn").addEventListener("click",()=>{prevProj=state.proj;resetNP();ov.classList.remove("hidden");});
+document.getElementById("np_cancel").addEventListener("click",closeNP);
+function resetNP(){npConfig=null;["np_id","np_naam","np_file"].forEach(i=>document.getElementById(i).value="");document.getElementById("np_msg").textContent="";document.getElementById("np_save").disabled=true;}
+function closeNP(){ov.classList.add("hidden");if(prevProj&&CONFIGS[prevProj]){state.proj=prevProj;projSel.value=prevProj;userZoom=false;render();}}
+document.getElementById("np_file").addEventListener("change",async e=>{
+  const file=e.target.files[0]; if(!file) return;
+  const id=(document.getElementById("np_id").value||"").trim()||file.name.replace(/\.xlsx$/i,"");
+  const naam=(document.getElementById("np_naam").value||"").trim()||id;
+  const msg=document.getElementById("np_msg");
+  try{
+    const wb=XLSX.read(await file.arrayBuffer(),{type:"array"});
+    const {cfg,errs}=xlsxToConfig(wb,id,naam);
+    if(errs.length){msg.style.color="#C2410C";msg.innerHTML="Fouten:<br>"+errs.join("<br>");document.getElementById("np_save").disabled=true;return;}
+    npConfig=cfg; CONFIGS[id]=cfg; state.proj=id; fillProjects(); projSel.value=id; userZoom=false; render();
+    msg.style.color="#467C6E"; msg.textContent="OK — preview op de achtergrond. Controleer en sla op.";
+    document.getElementById("np_save").disabled=false;
+  }catch(err){msg.style.color="#C2410C";msg.textContent="Kon Excel niet lezen: "+err.message;}
+});
+document.getElementById("np_save").addEventListener("click",async()=>{
+  if(!npConfig||!sb) return;
+  const id=(document.getElementById("np_id").value||"").trim()||npConfig.project;
+  const naam=(document.getElementById("np_naam").value||"").trim()||npConfig.naam||id;
+  npConfig.project=id; npConfig.naam=naam;
+  const {error}=await sb.from("sankey_projects").upsert({id,naam,config:npConfig,updated_by:currentUser});
+  if(error){alert("Opslaan mislukt: "+error.message);return;}
+  alert("Project opgeslagen.");
+  ov.classList.add("hidden"); prevProj=id;
+  await loadProjects(); state.proj=id; projSel.value=id; userZoom=false; render(); renderTabel();
+});
+
+/* ===================================================================
+   9. BOOT
+   =================================================================== */
 applyRole();
-loadPos();
 updateExtra();
+fillProjects();          // toon ingebouwde config meteen
 render();
 renderTabel();
+refreshAuth();                                  // async: editor-status
+loadProjects().then(()=>{ render(); renderTabel(); });   // async: vervang door DB-config indien aanwezig
 setInterval(()=>{ if(state.tf==="LIVE") render(); },10000);
 </script>
 </body>
