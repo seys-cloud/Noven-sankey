@@ -51,7 +51,6 @@
   .flow:hover{fill-opacity:1}
   .pulse{fill:none;stroke:#fff;stroke-opacity:.55;stroke-linecap:round}
   @keyframes flowdash{to{stroke-dashoffset:-32}}
-  @keyframes flowdashrev{to{stroke-dashoffset:32}}
   .edit-hint{font-size:12px;font-weight:600;fill:var(--groen-d)}
   .legend{display:flex;gap:16px;flex-wrap:wrap;padding:6px 22px 14px;font-size:12px;color:#5a6065}
   .legend span{display:inline-flex;align-items:center;gap:6px}
@@ -161,7 +160,7 @@ const CONFIGS = {
   diagrams:{
     hvac:{ label:"HVAC",
       nodes:[
-        {id:"BEO",naam:"BEO",type:"bron",x:60,y:330},
+        {id:"BEO",naam:"BEO",type:"bron",x:60,y:330,mirror:"BEO_R"},
         {id:"LUCHT",naam:"Lucht/DC",type:"bron",x:60,y:150},
         {id:"NET",naam:"Elek",type:"net",x:60,y:560},
         {id:"ASHP",naam:"ASHP",type:"wp",x:340,y:150,group:"ASHP"},
@@ -175,7 +174,9 @@ const CONFIGS = {
         {id:"CV",naam:"CV",type:"afgifte",x:1040,y:320,group:"CV",showLoss:true},
         {id:"PC",naam:"PC",type:"afgifte",x:1040,y:470,koel:true},
         {id:"AC",naam:"AC",type:"afgifte",x:1040,y:600,koel:true},
-        {id:"APP",naam:"Appart.",type:"afnemer",x:1360,y:320}
+        {id:"APP",naam:"Appart.",type:"afnemer",x:1360,y:320},
+        {id:"BEO_R",naam:"BEO (regen.)",type:"afnemer",x:1360,y:560,koel:true},
+        {id:"LUCHT_R",naam:"Lucht/DC (dump)",type:"afnemer",x:1360,y:690,koel:true}
       ],
       flows:[
         {id:"in_ashp_l",from:"LUCHT",to:"ASHP",type:"bron",src:{formula:"meter('C.H.01')+meter('C.HTR.01')-meter('E.ASHP')"}},
@@ -197,9 +198,11 @@ const CONFIGS = {
         {id:"ltb_pre",from:"LTB",to:"SWW",type:"warm",src:{meter:"C.PRE.01"}},
         {id:"ltb_cv",from:"LTB",to:"CV",type:"warm",src:{meter:"C.H.02"}},
         {id:"cv_app",from:"CV",to:"APP",type:"afname",src:{meter:"C.APP.SOM"}},
-        {id:"pc_beo",from:"PC",to:"BEO",type:"koel",src:{meter:"C.C.02"}},
-        {id:"ac_beo",from:"AC",to:"BEO",type:"koel",src:{meter:"C.C.03"}},
-        {id:"ac_l",from:"AC",to:"LUCHT",type:"koel",src:{meter:"DC.C.01"}}
+        // spiegelnodes: retourstromen (regeneratie/heatdump) lopen L→R naar de
+        // gespiegelde BEO/lucht-node i.p.v. rechts-naar-links terug
+        {id:"pc_beo",from:"PC",to:"BEO_R",type:"koel",src:{meter:"C.C.02"}},
+        {id:"ac_beo",from:"AC",to:"BEO_R",type:"koel",src:{meter:"C.C.03"}},
+        {id:"ac_l",from:"AC",to:"LUCHT_R",type:"koel",src:{meter:"DC.C.01"}}
       ]
     },
     elek:{ label:"ELEK",
@@ -266,7 +269,7 @@ let view=null, userZoom=false;               // viewBox {x,y,w,h}
 const svg=document.getElementById("svg"), tip=document.getElementById("tip"), wrap=document.getElementById("wrap");
 
 function fmt(v,unit,koel){
-  const sign = (koel && unit==="kW" && v>0) ? "-" : "";
+  const sign = (koel && v>0) ? "-" : "";     // koeling altijd met minteken (kW én kWh)
   if(unit==="kW") return sign+Math.round(v).toLocaleString("nl-BE")+" kW";
   if(v>=1000) return sign+(v/1000).toLocaleString("nl-BE",{maximumFractionDigits:1})+" MWh";
   return sign+Math.round(v).toLocaleString("nl-BE")+" kWh";
@@ -285,7 +288,9 @@ function evalSrc(src){
 function buildModel(){
   const dia=CONFIGS[state.proj].diagrams[state.domain];
   let nodes=dia.nodes.map(n=>({...n}));
-  let flows=dia.flows.map(f=>({...f, v:evalSrc(f.src)}));
+  // clamp op 0: negatieve meterwaarden horen via een spiegel-flow
+  // (conventie: max(v,0) op de heenflow, max(-v,0) op de retourflow naar de spiegelnode)
+  let flows=dia.flows.map(f=>({...f, v:Math.max(0,evalSrc(f.src))}));
   if(state.simp){
     const map={}, gnodes={}, order=[];
     nodes.forEach(n=>{
@@ -368,7 +373,8 @@ function render(){
     const koel=f.type==="koel";
     p.addEventListener("mousemove",e=>{tip.style.opacity=1;tip.style.left=(e.clientX+14)+"px";tip.style.top=(e.clientY+14)+"px";
       const naam=f.loss?(f.s.naam+" · verlies"):(f.s.naam+" → "+f.t.naam);
-      tip.innerHTML=`<b>${naam}</b><br>${fmt(f.v,unit,koel)}`+(f.meter&&!f.loss?`<br><span style="opacity:.7">meter: ${f.meter||f.src&&(f.src.meter||"formule")||""}</span>`:``);});
+      const mtr=f.loss?"":(f.src?(f.src.meter||"formule"):(f.meter||""));
+      tip.innerHTML=`<b>${naam}</b><br>${fmt(f.v,unit,koel)}`+(mtr?`<br><span style="opacity:.7">meter: ${mtr}</span>`:``);});
     p.addEventListener("mouseleave",()=>tip.style.opacity=0);
     svg.appendChild(p);
     // pulserende richting in LIVE
@@ -378,8 +384,8 @@ function render(){
       cp.setAttribute("class","pulse");
       cp.setAttribute("stroke-width",Math.max(2,Math.min(7,f.v*k*0.35)));
       cp.setAttribute("stroke-dasharray","2 14");
-      const rev=f.rtl;
-      cp.style.animation=`${rev?'flowdashrev':'flowdash'} 2.6s linear infinite`;
+      // pad is altijd bron→doel getekend; flowdash volgt de padrichting, ook bij rtl
+      cp.style.animation="flowdash 2.6s linear infinite";
       svg.appendChild(cp);
     }
   });
@@ -408,6 +414,14 @@ function render(){
     const v=document.createElementNS(NS,"text");
     v.setAttribute("x",cx);v.setAttribute("y",n.top-7);v.setAttribute("text-anchor","middle");v.setAttribute("class","node-val");
     v.textContent=fmt(Math.max(n.inSum,n.outSum),unit,n.koel);svg.appendChild(v);
+    // nettobalans bij nodes met een spiegelnode (bv. BEO: onttrekking − regeneratie)
+    if(n.mirror&&N[n.mirror]){
+      const net=n.outSum-N[n.mirror].inSum;
+      const nt=document.createElementNS(NS,"text");
+      nt.setAttribute("x",cx);nt.setAttribute("y",n.top+h+16);nt.setAttribute("text-anchor","middle");nt.setAttribute("class","node-val");
+      nt.textContent=(net>=0?"netto onttrekking ":"netto injectie ")+fmt(Math.abs(net),unit);
+      svg.appendChild(nt);
+    }
     if(state.edit) attachDrag(r,n);
   });
 
@@ -436,15 +450,20 @@ function render(){
     t.textContent="Bewerkersmodus — sleep de balkjes.";svg.appendChild(t);
   }
   document.getElementById("tijd").textContent = state.tf==="LIVE"
-    ? "live · ververst elke 10 s · "+new Date().toLocaleTimeString("nl-BE") : "momentopname";
+    ? "live · demo-data · ververst elke 10 s · "+new Date().toLocaleTimeString("nl-BE") : "momentopname · demo-data";
   renderLegend();
 }
 let contentBox=null;
 function applyView(){ svg.setAttribute("viewBox",`${view.x} ${view.y} ${view.w} ${view.h}`); }
 
 function renderLegend(){
-  const items=[["bron","Bron"],["elek","Elektriciteit"],["warm","Warmte →"],["koel","Koeling ←"],["afname","Afname"],["verlies","Verlies"]];
-  document.getElementById("legend").innerHTML=items.map(([t,l])=>`<span><i style="background:${COLOR[t]}"></i>${l}</span>`).join("");
+  // domein-bewust en dekkend voor álle gebruikte kleuren (incl. HT, lucht, actieve koeling)
+  const items = state.domain==="elek"
+    ? [[COLOR.elek,"Elektriciteit"],[COLOR.verlies,"Verlies"]]
+    : [[COLOR.bron,"Bron"],[COLOR.elek,"Elektriciteit"],[COLOR.warm,"Warmte"],[HT_RED,"Warmte HT"],
+       [LUCHT_GROEN,"Lucht/drycooler"],[COLOR.koel,"Koeling passief"],[AC_BLAUW,"Koeling actief"],
+       [COLOR.afname,"Afname"],[COLOR.verlies,"Verlies"]];
+  document.getElementById("legend").innerHTML=items.map(([c,l])=>`<span><i style="background:${c}"></i>${l}</span>`).join("");
 }
 
 /* ===================================================================
@@ -470,6 +489,28 @@ window.addEventListener("mousemove",e=>{
 });
 window.addEventListener("mouseup",()=>{ if(pan){pan=null;svg.classList.remove("panning");} });
 document.getElementById("zoomReset").addEventListener("click",()=>{userZoom=false;view={...contentBox};applyView();});
+
+// touch: 1 vinger = pannen, 2 vingers = pinch-zoom (rond het midden van de view)
+let touch=null;
+svg.addEventListener("touchstart",e=>{
+  if(!view) return;
+  if(e.touches.length===1){const t=e.touches[0];touch={mode:"pan",x:t.clientX,y:t.clientY,vx:view.x,vy:view.y};}
+  else if(e.touches.length===2){const [a,b]=e.touches;
+    touch={mode:"zoom",d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),v:{...view}};}
+},{passive:true});
+svg.addEventListener("touchmove",e=>{
+  if(!touch||!view) return; e.preventDefault();
+  if(touch.mode==="pan"&&e.touches.length===1){
+    const t=e.touches[0], sc=view.w/svg.clientWidth;
+    view.x=touch.vx-(t.clientX-touch.x)*sc; view.y=touch.vy-(t.clientY-touch.y)*sc;
+  } else if(touch.mode==="zoom"&&e.touches.length===2){
+    const [a,b]=e.touches, d=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)||1;
+    const f=touch.d/d, cx=touch.v.x+touch.v.w/2, cy=touch.v.y+touch.v.h/2;
+    view={x:cx-touch.v.w*f/2, y:cy-touch.v.h*f/2, w:touch.v.w*f, h:touch.v.h*f};
+  }
+  userZoom=true; applyView();
+},{passive:false});
+svg.addEventListener("touchend",()=>{touch=null;});
 
 /* ===================================================================
    6. BEWERKEN: balk slepen (enkel rol jonas)
@@ -549,9 +590,13 @@ function applyRole(){
 }
 
 function renderTabel(){
-  const P=CONFIGS[state.proj];
-  document.querySelector("#tabel thead").innerHTML="<tr><th>Datum</th><th>SWW</th><th>CV</th><th>ASHP</th><th>GSHP 1</th><th>GSHP 2</th><th>Koeling</th></tr>";
-  document.querySelector("#tabel tbody").innerHTML=(P.tabel||[]).map(r=>`<tr><td>${r.datum}</td><td>${r.sww.toLocaleString("nl-BE")}</td><td>${r.cv.toLocaleString("nl-BE")}</td><td>${r.ashp.toLocaleString("nl-BE")}</td><td>${r.gshp1.toLocaleString("nl-BE")}</td><td>${r.gshp2.toLocaleString("nl-BE")}</td><td>${r.koel.toLocaleString("nl-BE")}</td></tr>`).join("");
+  // kolommen afleiden uit de data zelf, zodat elk project (ook uit Excel) werkt
+  const rows=CONFIGS[state.proj].tabel||[];
+  const thead=document.querySelector("#tabel thead"), tbody=document.querySelector("#tabel tbody");
+  if(!rows.length){ thead.innerHTML=""; tbody.innerHTML=`<tr><td>Geen dagstanden voor dit project.</td></tr>`; return; }
+  const cols=Object.keys(rows[0]);
+  thead.innerHTML="<tr>"+cols.map(c=>`<th>${c==="datum"?"Datum":c.toUpperCase()}</th>`).join("")+"</tr>";
+  tbody.innerHTML=rows.map(r=>"<tr>"+cols.map(c=>`<td>${typeof r[c]==="number"?r[c].toLocaleString("nl-BE"):r[c]}</td>`).join("")+"</tr>").join("");
 }
 
 /* ===================================================================
@@ -610,6 +655,7 @@ function xlsxToConfig(wb,id,naam){
   sheet("Nodes").forEach(n=>{if(!n.id)return;const dom=String(n.diagram||"hvac").trim();
     const node={id:String(n.id).trim(),naam:n.naam||"",type:n.type||"",x:num(n.x),y:num(n.y)};
     if(n.group)node.group=String(n.group).trim(); if(truthy(n.showLoss))node.showLoss=true; if(truthy(n.koel))node.koel=true;
+    if(n.mirror)node.mirror=String(n.mirror).trim();   // spiegelnode voor nettobalans (bv. BEO → BEO_R)
     dia(dom).nodes.push(node);});
   sheet("Flows").forEach(f=>{if(!f.id)return;const dom=String(f.diagram||"hvac").trim();
     const src=f.formule?{formula:String(f.formule).trim()}:{meter:String(f.meter).trim()};
@@ -645,7 +691,10 @@ document.getElementById("np_save").addEventListener("click",async()=>{
   if(!npConfig||!sb) return;
   const id=(document.getElementById("np_id").value||"").trim()||npConfig.project;
   const naam=(document.getElementById("np_naam").value||"").trim()||npConfig.naam||id;
-  npConfig.project=id; npConfig.naam=naam;
+  // id kan gewijzigd zijn ná bestandskeuze: oude preview-key opruimen
+  const oldId=npConfig.project;
+  if(oldId&&oldId!==id&&CONFIGS[oldId]) delete CONFIGS[oldId];
+  npConfig.project=id; npConfig.naam=naam; CONFIGS[id]=npConfig;
   const {error}=await sb.from("sankey_projects").upsert({id,naam,config:npConfig,updated_by:currentUser});
   if(error){alert("Opslaan mislukt: "+error.message);return;}
   alert("Project opgeslagen.");
